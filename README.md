@@ -10,7 +10,7 @@ Students in my department know how to write an app. Putting it online is a diffe
 
 ## Run it
 
-Needs Docker, [kind](https://kind.sigs.k8s.io) 0.27+, kubectl, git and Python 3.12+. On Windows, use WSL2.
+Needs Docker, [kind](https://kind.sigs.k8s.io) 0.27+, kubectl, git and Python 3.10+ with venv. On Windows, use WSL2.
 
 ```bash
 scripts/up.sh      # cluster, image registry and ingress, about 2 minutes

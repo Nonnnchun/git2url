@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[[ -d .venv ]] || python3 -m venv .venv
+[[ -x .venv/bin/pip ]] || python3 -m venv --clear .venv
 .venv/bin/pip install --quiet --editable .
 
 mkdir -p data

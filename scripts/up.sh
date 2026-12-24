@@ -7,6 +7,9 @@ for tool in docker kind kubectl git python3; do
   command -v "$tool" >/dev/null || { echo "Please install $tool first"; exit 1; }
 done
 
+python3 -c 'import sys, ensurepip; sys.exit(sys.version_info < (3, 10))' 2>/dev/null ||
+  { echo "Please install Python 3.10 or newer with venv (Ubuntu: sudo apt install python3-venv)"; exit 1; }
+
 grep -qx git2url <<<"$(kind get clusters 2>/dev/null)" ||
   kind create cluster --config deploy/kind.yaml
 

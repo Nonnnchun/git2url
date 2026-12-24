@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "git2url"
 version = "0.1.0"
 description = "Paste a Git link, get a running URL"
-requires-python = ">=3.12"
+requires-python = ">=3.10"
 dependencies = [
   "fastapi==0.116.1",
   "uvicorn==0.35.0",
