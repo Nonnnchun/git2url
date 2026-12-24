@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "git2url"
+version = "0.1.0"
+description = "Paste a Git link, get a running URL"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi==0.116.1",
+  "uvicorn==0.35.0",
+  "prometheus-client==0.22.1",
+]
+
+[project.optional-dependencies]
+dev = ["httpx==0.28.1", "pytest==8.4.1", "ruff==0.12.7"]
+
+[tool.setuptools]
+packages = ["git2url", "git2url.static"]
+package-data = { "git2url.static" = ["*.html"] }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+# S603/S607: running git, docker and kubectl from PATH is the whole point.
+ignore = ["S603", "S607"]
+per-file-ignores = { "tests/*" = ["S"] }
