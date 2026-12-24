@@ -226,7 +226,8 @@ class Kube:
         self.apply([*isolation(app), secret])
 
     def delete_app(self, app: str) -> None:
-        """Start the delete. Kubernetes needs up to a minute to finish it."""
+        """Take the URL down now, and let Kubernetes delete the rest in the background."""
+        self.kubectl("delete", "ingress/web", f"--namespace={namespace(app)}", "--ignore-not-found")
         name = f"namespace/{namespace(app)}"
         self.kubectl("delete", name, "--ignore-not-found", "--wait=false")
 
