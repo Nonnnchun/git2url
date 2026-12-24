@@ -1,0 +1,41 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --editable ".[dev]"
+      - run: ruff check . && ruff format --check .
+      - run: shellcheck scripts/*.sh
+      - run: pytest
+
+  e2e:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --editable .
+      - name: Create the cluster
+        run: scripts/up.sh
+      - name: Run every scenario
+        run: python -u tests/e2e/run.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - if: failure()
+        run: |
+          kubectl get pods,events --all-namespaces
+          kubectl --namespace traefik logs deployment/traefik --tail=50
