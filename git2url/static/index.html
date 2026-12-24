@@ -17,7 +17,7 @@
   h1 { font-size: 22px; margin: 0; } h2 { font-size: 17px; margin: 0; }
   p { margin: 4px 0 20px; color: var(--muted); }
   form, .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  input { flex: 1 1 160px; } input[name=repo_url] { flex-basis: 340px; }
+  input { flex: 1 1 130px; min-width: 0; } input[name=repo_url] { flex-basis: 300px; }
   input, button { font: inherit; padding: 8px 12px; border-radius: 6px;
                   border: 1px solid var(--line); background: var(--card); color: inherit; }
   button { cursor: pointer; } button.main { background: var(--accent); color: var(--bg); border: 0; }
@@ -80,6 +80,16 @@ const act = (work) => async () => {
 };
 const button = (text, work) => el("button", text, { type: "button", onclick: act(work) });
 
+// The first click only arms the button, so a stray click deletes nothing.
+let armed = null;
+function deleteButton(app) {
+  return button(armed === app.name ? "Really delete?" : "Delete", async () => {
+    if (armed !== app.name) { armed = app.name; return; }
+    armed = null;
+    await api(`/apps/${app.name}`, "DELETE");
+  });
+}
+
 function show(id) { open = open === id ? null : id; logs = []; lastLog = 0; }
 
 function deploymentRow(app, d) {
@@ -101,7 +111,7 @@ function card(app) {
   const box = el("section", null, {},
     el("div", null, { className: "row" }, el("h2", app.name), link, el("span", null, { className: "grow" }),
       button("Deploy now", () => api(`/apps/${app.name}/deploy`, "POST")),
-      button("Delete", async () => { await api(`/apps/${app.name}`, "DELETE"); })),
+      deleteButton(app)),
     el("div", app.repo_url + (app.branch ? ` @ ${app.branch}` : ""), { className: "muted" }),
     el("table", null, {}, el("tbody", null, {}, ...app.deployments.map((d) => deploymentRow(app, d)))));
   if (app.deployments.some((d) => d.id === open)) {
@@ -116,12 +126,14 @@ let previous = "";
 async function refresh() {
   const list = await api("/apps");
   const apps = await Promise.all(list.map((a) => api(`/apps/${a.name}`)));
+  // The open log may belong to an app that was just deleted.
+  if (!apps.some((a) => a.deployments.some((d) => d.id === open))) show(null);
   if (open) {
     const more = (await api(`/deployments/${open}?after=${lastLog}`)).logs;
     if (more.length) { logs.push(...more); lastLog = more.at(-1).id; }
   }
   // Redraw only on change, so focus and scroll position survive polling.
-  const now = JSON.stringify([apps, open, lastLog]);
+  const now = JSON.stringify([apps, open, lastLog, armed]);
   if (now !== previous) { previous = now; $("apps").replaceChildren(...apps.map(card)); }
 }
 
