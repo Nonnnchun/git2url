@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>git2url</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f6f7f5, #131614); --card: light-dark(#fff, #1c201d);
+    --text: light-dark(#1b211d, #e6eae6); --muted: light-dark(#5d675f, #9aa59c);
+    --line: light-dark(#dde2dc, #2e3430); --accent: light-dark(#0b6b4f, #4cc79c);
+    --bad: light-dark(#b3261e, #ff8a80); --busy: light-dark(#8a5a00, #f0b84c);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 980px; padding: 32px 20px; background: var(--bg);
+         color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0; } h2 { font-size: 17px; margin: 0; }
+  p { margin: 4px 0 20px; color: var(--muted); }
+  form, .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input { flex: 1 1 160px; } input[name=repo_url] { flex-basis: 340px; }
+  input, button { font: inherit; padding: 8px 12px; border-radius: 6px;
+                  border: 1px solid var(--line); background: var(--card); color: inherit; }
+  button { cursor: pointer; } button.main { background: var(--accent); color: var(--bg); border: 0; }
+  a { color: var(--accent); } :focus-visible { outline: 2px solid var(--accent); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+            padding: 16px; margin-top: 16px; }
+  .grow { flex: 1; } .muted { color: var(--muted); } .bad { color: var(--bad); }
+  .live { color: var(--accent); } .failed { color: var(--bad); }
+  .running, .queued { color: var(--busy); }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  td { padding: 7px 8px 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  td:last-child { text-align: right; white-space: nowrap; }
+  code, pre { font: 13px/1.5 ui-monospace, monospace; }
+  pre { max-height: 340px; overflow: auto; margin: 12px 0 0; padding: 12px; border-radius: 6px;
+        background: #131614; color: #d5dcd6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  td button { padding: 2px 8px; font-size: 13px; }
+</style>
+<h1>git2url</h1>
+<p>Paste a Git link, get a running URL.</p>
+<form id="new">
+  <input name="repo_url" type="url" required placeholder="https://github.com/you/project" aria-label="Repository link">
+  <input name="name" required pattern="[a-z][a-z0-9\-]{0,38}[a-z0-9]" placeholder="app-name" aria-label="App name"
+         title="Lowercase letters, numbers and dashes">
+  <input name="branch" placeholder="branch (optional)" aria-label="Branch">
+  <button class="main">Deploy</button>
+</form>
+<div id="message" role="status"></div>
+<main id="apps"></main>
+<script>
+const $ = (id) => document.getElementById(id);
+// The token arrives after #, which browsers never send to the server.
+const given = new URLSearchParams(location.hash.slice(1)).get("token");
+if (given) { localStorage.token = given; history.replaceState(null, "", "/"); }
+
+let open = null;         // deployment whose log is shown
+let logs = [], lastLog = 0;
+
+async function api(path, method = "GET", body) {
+  const response = await fetch("/api" + path, {
+    method, body: body && JSON.stringify(body),
+    headers: { Authorization: `Bearer ${localStorage.token}`, "Content-Type": "application/json" },
+  });
+  if (response.ok) return response.status === 204 ? null : response.json();
+  const { detail } = await response.json().catch(() => ({}));
+  throw new Error(response.status === 401 ? "Open the link that git2url printed when it started."
+    : typeof detail === "string" ? detail : "Check the values and try again.");
+}
+
+// Text always goes through textContent, so a repo or log can't inject HTML.
+function el(tag, text, attributes = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), attributes);
+  if (text != null) node.textContent = text;
+  node.append(...children);
+  return node;
+}
+
+function say(text, bad) { $("message").replaceChildren(el("p", text, { className: bad ? "bad" : "" })); }
+const act = (work) => async () => {
+  try { await work(); say(""); await refresh(); } catch (error) { say(error.message, true); }
+};
+const button = (text, work) => el("button", text, { type: "button", onclick: act(work) });
+
+function show(id) { open = open === id ? null : id; logs = []; lastLog = 0; }
+
+function deploymentRow(app, d) {
+  const steps = Object.entries(d.steps).map(([name, s]) => `${name} ${s}s`).join(" · ");
+  const actions = el("td", null, {}, button(open === d.id ? "Hide log" : "Log", () => show(d.id)));
+  if (d.status === "replaced") {
+    actions.append(" ", button("Roll back to this", () =>
+      api(`/apps/${app.name}/rollback`, "POST", { deployment_id: d.id })));
+  }
+  return el("tr", null, {},
+    el("td", `#${d.id}`), el("td", d.status, { className: d.status }), el("td", d.cause),
+    el("td", null, {}, el("code", (d.commit_sha || "").slice(0, 7))),
+    el("td", d.error || steps, { className: d.error ? "bad" : "muted" }), actions);
+}
+
+function card(app) {
+  const link = app.live_id ? el("a", app.url, { href: app.url, target: "_blank", rel: "noopener" })
+                           : el("span", "not live yet", { className: "muted" });
+  const box = el("section", null, {},
+    el("div", null, { className: "row" }, el("h2", app.name), link, el("span", null, { className: "grow" }),
+      button("Deploy now", () => api(`/apps/${app.name}/deploy`, "POST")),
+      button("Delete", async () => { await api(`/apps/${app.name}`, "DELETE"); })),
+    el("div", app.repo_url + (app.branch ? ` @ ${app.branch}` : ""), { className: "muted" }),
+    el("table", null, {}, el("tbody", null, {}, ...app.deployments.map((d) => deploymentRow(app, d)))));
+  if (app.deployments.some((d) => d.id === open)) {
+    const pre = el("pre", logs.map((l) => `${l.step.padEnd(8)}${l.line}`).join("\n") || "Waiting…");
+    box.append(pre);
+    requestAnimationFrame(() => { pre.scrollTop = pre.scrollHeight; });
+  }
+  return box;
+}
+
+let previous = "";
+async function refresh() {
+  const list = await api("/apps");
+  const apps = await Promise.all(list.map((a) => api(`/apps/${a.name}`)));
+  if (open) {
+    const more = (await api(`/deployments/${open}?after=${lastLog}`)).logs;
+    if (more.length) { logs.push(...more); lastLog = more.at(-1).id; }
+  }
+  // Redraw only on change, so focus and scroll position survive polling.
+  const now = JSON.stringify([apps, open, lastLog]);
+  if (now !== previous) { previous = now; $("apps").replaceChildren(...apps.map(card)); }
+}
+
+$("new").onsubmit = (event) => {
+  event.preventDefault();
+  const form = event.target, values = Object.fromEntries(new FormData(form));
+  act(async () => {
+    const made = await api("/apps", "POST", { ...values, branch: values.branch || null });
+    show(made.deployment_id);
+    form.reset();
+  })();
+};
+
+(async function poll() {
+  try { await refresh(); } catch (error) { say(error.message, true); }
+  setTimeout(poll, 1500);
+})();
+</script>
+</html>
